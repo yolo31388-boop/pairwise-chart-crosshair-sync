@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>自定义组件键盘可达性修复演示 · Tab 视觉顺序 / 焦点环层 / 弹窗陷阱 / 系统高对比 / 焦点恢复</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <a class="skip-link" href="#main">跳到主内容</a>
+
+  <header class="site-header">
+    <span class="brand-name">A11y 组件实验室</span>
+    <nav aria-label="主导航">
+      <a href="#grid-section">栅格焦点顺序</a>
+      <a href="#dialog-section">弹窗焦点陷阱</a>
+      <a href="#restore-section">焦点恢复</a>
+      <a href="#contrast-section">高对比主题</a>
+    </nav>
+  </header>
+
+  <main id="main" class="page" data-focus-return tabindex="-1">
+    <section class="hero" aria-labelledby="hero-title">
+      <h1 id="hero-title">六个键盘与对比度问题的修复演示</h1>
+      <p>
+        这个页面集中复现并修复：栅格中 Tab 顺序与视觉顺序不一致、焦点环被父容器裁剪、
+        弹窗打开焦点不移入且 Tab 漏到背景、高对比度下自定义颜色覆盖系统主题、
+        关闭弹窗后原触发元素已删除导致焦点落到文档根、以及焦点目标缺少语义角色。
+        所有修复都在 <code>accessibility/</code> 下的原生 HTML/CSS/JS 中，无外部依赖。
+      </p>
+    </section>
+
+    <div class="toolbar" role="group" aria-label="演示工具">
+      <label>
+        <input type="checkbox" id="contrast-sim">
+        手动模拟高对比度主题
+      </label>
+      <span style="color:var(--muted);font-size:.9rem">
+        真实 Windows 高对比 / forced-colors 由 <code>@media (forced-colors: active)</code> 自动接管
+      </span>
+    </div>
+
+    <!-- 场景 1：DOM 顺序与栅格视觉顺序不一致的自定义组件 -->
+    <section id="grid-section" aria-labelledby="grid-title">
+      <h2 class="section-title" id="grid-title">1. Tab 顺序按视觉布局（栅格行优先）</h2>
+      <p class="section-hint">
+        下面六张卡片在源码 DOM 中的顺序是“总览 → 用户 → 订单 → 设置 → 日志 → 备份”，
+        但栅格显式放置后的视觉行序是“总览 → 订单 → 用户 → 日志 → 设置 → 备份”。
+        修复脚本会按 <code>getBoundingClientRect()</code> 的行列顺序重排 DOM 并接管 Tab。
+        用键盘 Tab / Shift+Tab 验证焦点沿视觉顺序移动，方向键也可在栅格间移动。
+      </p>
+      <div id="visual-grid" class="visual-grid" aria-label="功能卡片栅格"></div>
+      <p class="section-hint" style="margin-top:12px">
+        当前视觉焦点顺序：<strong id="visual-order-readout">计算中…</strong>
+      </p>
+    </section>
+
+    <!-- 场景 2：弹窗焦点陷阱 -->
+    <section id="dialog-section" aria-labelledby="dialog-title">
+      <h2 class="section-title" id="dialog-title">2. 弹窗：打开移入焦点 + Tab 焦点陷阱</h2>
+      <p class="section-hint">
+        打开弹窗后焦点自动落到第一个输入框；Tab / Shift+Tab 只在弹窗内的控件间循环；
+        按 Escape 或“关闭”退出，焦点回到打开按钮；背景内容被置为 inert，Tab 无法落到背景页面。
+      </p>
+      <button type="button" class="btn btn-primary" id="open-settings">打开无障碍设置弹窗</button>
+    </section>
+
+    <!-- 场景 3：关闭后原元素已删除的焦点回退 -->
+    <section id="restore-section" aria-labelledby="restore-title">
+      <h2 class="section-title" id="restore-title">3. 关闭弹窗后的焦点：存在性回退</h2>
+      <p class="section-hint">
+        下面每张来源卡片的“编辑”按钮都会打开弹窗。在弹窗里点击“删除该来源并关闭”，
+        触发按钮随卡片一起从 DOM 删除；关闭后焦点不会落到 document.body，
+        而是沿存在性回退链落到 <code>&lt;main data-focus-return tabindex="-1"&gt;</code> 语义地标。
+      </p>
+      <div id="source-list" class="source-list">
+        <article class="source-card">
+          <span class="source-name">来源：移动端崩溃日志</span>
+          <button type="button" class="btn edit-source">编辑来源</button>
+        </article>
+        <article class="source-card">
+          <span class="source-name">来源：Web 前端错误上报</span>
+          <button type="button" class="btn edit-source">编辑来源</button>
+        </article>
+        <article class="source-card">
+          <span class="source-name">来源：服务端访问日志</span>
+          <button type="button" class="btn edit-source">编辑来源</button>
+        </article>
+      </div>
+    </section>
+
+    <!-- 场景 4：高对比度 -->
+    <section id="contrast-section" aria-labelledby="contrast-title">
+      <h2 class="section-title" id="contrast-title">4. 高对比度：颜色跟随系统主题</h2>
+      <p class="section-hint">
+        在系统开启高对比度 / forced-colors 时，页面颜色改用 Canvas、CanvasText、
+        ButtonText、Highlight 等系统色关键字；焦点环使用 Highlight 并配 Canvas 光晕，
+        不会与背景同色。也可以用顶部开关手动切换同一套高对比变量进行验证。
+      </p>
+      <div class="toolbar" style="margin-bottom:0">
+        <button type="button" class="btn">普通按钮</button>
+        <button type="button" class="btn btn-primary">主要按钮</button>
+        <button type="button" class="btn btn-danger">危险按钮</button>
+        <a href="#main" class="btn">链接样式按钮</a>
+      </div>
+    </section>
+
+    <div id="live-status" class="status-region" role="status" aria-live="polite">
+      页面加载中…
+    </div>
+  </main>
+
+  <footer class="site-header" style="border-top:1px solid var(--border);border-bottom:none">
+    <span style="color:var(--muted);font-size:.9rem">
+      修复映射：focus-order.js（视觉顺序）· focus-ring.js（不裁剪层）· dialog.js（陷阱 + 存在性回退）·
+      semantic-focus.js（语义角色）· styles.css（forced-colors 系统主题）
+    </span>
+  </footer>
+
+  <script src="semantic-focus.js"></script>
+  <script src="focus-order.js"></script>
+  <script src="focus-ring.js"></script>
+  <script src="dialog.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

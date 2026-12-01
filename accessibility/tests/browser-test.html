@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <title>a11y browser behavior tests</title>
+  <link rel="stylesheet" href="../styles.css">
+  <style>
+    body { padding: 16px; }
+    #results { white-space: pre-wrap; font-family: ui-monospace, Menlo, Consolas, monospace;
+               font-size: 13px; background: #0b1020; color: #d7e3ff; padding: 12px; border-radius: 8px; }
+  </style>
+</head>
+<body>
+  <main id="main" data-focus-return tabindex="-1">
+    <h1>无障碍修复浏览器行为夹具</h1>
+
+    <!-- 故意把 DOM 顺序与栅格视觉放置弄成不一致 -->
+    <div id="grid-fixture" class="visual-grid"
+         style="width:300px;grid-template-columns:repeat(3,100px);gap:16px">
+      <button type="button" class="grid-card" data-visual-item="a" style="grid-row:1;grid-column:1">A 总览</button>
+      <button type="button" class="grid-card" data-visual-item="b" style="grid-row:1;grid-column:3">B 用户</button>
+      <button type="button" class="grid-card" data-visual-item="c" style="grid-row:1;grid-column:2">C 订单</button>
+      <button type="button" class="grid-card" data-visual-item="d" style="grid-row:2;grid-column:2">D 设置</button>
+      <button type="button" class="grid-card" data-visual-item="e" style="grid-row:2;grid-column:1">E 日志</button>
+      <button type="button" class="grid-card" data-visual-item="f" style="grid-row:2;grid-column:3">F 备份</button>
+    </div>
+
+    <p><button type="button" id="dlg-trigger" class="btn btn-primary">打开弹窗</button></p>
+
+    <div id="source-wrap">
+      <button type="button" id="del-trigger" class="btn">来源卡片编辑</button>
+    </div>
+  </main>
+
+  <pre id="results">running…</pre>
+
+  <script src="../semantic-focus.js"></script>
+  <script src="../focus-order.js"></script>
+  <script src="../focus-ring.js"></script>
+  <script src="../dialog.js"></script>
+  <script>
+  (function () {
+    'use strict';
+    var lines = [];
+    var failures = 0;
+    function check(name, cond, extra) {
+      lines.push((cond ? 'PASS' : 'FAIL') + ' | ' + name + (extra ? ' | ' + extra : ''));
+      if (!cond) failures++;
+    }
+    function fireTab(el, shift) {
+      el.dispatchEvent(new KeyboardEvent('keydown', {
+        key: 'Tab', code: 'Tab', bubbles: true, cancelable: true, shiftKey: !!shift
+      }));
+    }
+    function tick() { return new Promise(function (r) { setTimeout(r, 0); }); }
+
+    async function run() {
+      try {
+        var SF = window.A11Y.SemanticFocus;
+
+        // 0. 语义角色识别
+        check('roleOf(button) === button', SF.roleOf(document.getElementById('dlg-trigger')) === 'button');
+        check('roleOf(main) === main', SF.roleOf(document.getElementById('main')) === 'main');
+
+        // 1. 视觉顺序
+        var grid = document.getElementById('grid-fixture');
+        var ctrl = new window.A11Y.VisualOrderController(grid);
+        var order = ctrl.syncDomToVisual();
+        var labels = order.map(function (b) { return b.textContent.trim(); });
+        var expected = ['A 总览', 'C 订单', 'B 用户', 'E 日志', 'D 设置', 'F 备份'];
+        check('visual order is row-major', JSON.stringify(labels) === JSON.stringify(expected), labels.join(','));
+        var domOrder = Array.prototype.slice.call(grid.children).map(function (b) { return b.textContent.trim(); });
+        check('DOM nodes reordered to visual', domOrder.join('|') === labels.join('|'), domOrder.join('|'));
+        var rectOrder = Array.prototype.slice.call(grid.children).slice().sort(function (x, y) {
+          var rx = x.getBoundingClientRect(), ry = y.getBoundingClientRect();
+          if (Math.abs(rx.top - ry.top) > 10) return rx.top - ry.top;
+          return rx.left - ry.left;
+        }).map(function (b) { return b.textContent.trim(); });
+        check('controller order matches independent rect sort', rectOrder.join(',') === labels.join(','), rectOrder.join(','));
+
+        // Tab / Shift+Tab 沿视觉顺序
+        order[0].focus();
+        fireTab(order[0]);
+        check('Tab moves to 2nd visual item', document.activeElement === order[1], document.activeElement.textContent.trim());
+        fireTab(document.activeElement);
+        check('Tab moves to 3rd visual item', document.activeElement === order[2], document.activeElement.textContent.trim());
+        fireTab(document.activeElement, true);
+        check('Shift+Tab moves back to 2nd', document.activeElement === order[1], document.activeElement.textContent.trim());
+
+        // 边界放行（不 preventDefault），保证栅格不是陷阱
+        order[order.length - 1].focus();
+        var boundaryEvent = new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true });
+        order[order.length - 1].dispatchEvent(boundaryEvent);
+        check('Tab at last item is not intercepted', boundaryEvent.defaultPrevented === false);
+
+        // 2. 不裁剪焦点环层
+        var ring = new window.A11Y.FocusRingLayer();
+        ring.show(order[0]);
+        var layer = document.getElementById('focus-ring-layer');
+        check('ring layer exists and is direct body child (no clipping ancestor)',
+          !!layer && layer.parentElement === document.body);
+        var box = layer.querySelector('.focus-ring-box');
+        check('ring box displayed', getComputedStyle(box).display !== 'none');
+        var r = order[0].getBoundingClientRect();
+        var br = box.getBoundingClientRect();
+        check('ring geometry wraps target with 4px offset',
+          Math.abs(br.width - (r.width + 8)) <= 2 && Math.abs(br.height - (r.height + 8)) <= 2,
+          'box=' + br.width.toFixed(1) + 'x' + br.height.toFixed(1) + ' target=' + r.width.toFixed(1) + 'x' + r.height.toFixed(1));
+
+        // 高对比变量切换（forced-colors 媒体块由静态契约测试覆盖）
+        document.documentElement.dataset.contrast = 'high';
+        ring.update();
+        var ringColor = getComputedStyle(box).borderTopColor;
+        var bodyBg = getComputedStyle(document.body).backgroundColor;
+        check('high-contrast ring color differs from background', !!ringColor && ringColor !== bodyBg,
+          'ring=' + ringColor + ' bg=' + bodyBg);
+        delete document.documentElement.dataset.contrast;
+
+        // 3. 弹窗：移入焦点 + 陷阱 + Esc 恢复
+        var trigger = document.getElementById('dlg-trigger');
+        var closeInfo = null;
+        var dlg = new window.A11Y.ModalDialog({
+          trigger: trigger,
+          title: '测试弹窗',
+          content: '<label>姓名 <input id="m-name" data-autofocus></label>' +
+                   '<label>备注 <input id="m-note"></label>',
+          onClose: function (info) { closeInfo = info; }
+        });
+        dlg.open();
+        var panel = dlg.panel;
+        check('dialog has role=dialog and aria-modal',
+          panel.getAttribute('role') === 'dialog' && panel.getAttribute('aria-modal') === 'true');
+        check('focus moved into dialog autofocus input',
+          document.activeElement === document.getElementById('m-name'),
+          document.activeElement.id || document.activeElement.tagName);
+        check('background main made inert', document.getElementById('main').hasAttribute('inert'));
+        var foc = SF.tabbable(panel);
+        check('trap focusables = 2 inputs + close button', foc.length === 3,
+          foc.map(function (e) { return e.id || e.className; }).join(','));
+
+        foc[foc.length - 1].focus();
+        fireTab(foc[foc.length - 1]);
+        check('Tab at last cycles to first', document.activeElement === foc[0],
+          document.activeElement.id || document.activeElement.textContent.trim());
+        fireTab(document.activeElement, true);
+        check('Shift+Tab at first cycles to last', document.activeElement === foc[foc.length - 1],
+          document.activeElement.textContent.trim());
+
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+        await tick();
+        check('Escape closes dialog', !document.querySelector('[data-dialog-overlay]'));
+        check('focus restored to trigger', document.activeElement === trigger,
+          document.activeElement.id || document.activeElement.tagName);
+        check('background inert removed after close', !document.getElementById('main').hasAttribute('inert'));
+        check('restore reason is previous when trigger alive',
+          closeInfo && closeInfo.restore.reason === 'previous', closeInfo && closeInfo.restore.reason);
+
+        // 4. 触发元素被删除 -> 存在性回退到 main 地标，而不是 body
+        var delTrigger = document.getElementById('del-trigger');
+        var dlg2 = new window.A11Y.ModalDialog({
+          trigger: delTrigger,
+          title: '删除场景',
+          content: '<button type="button" id="m-delete">删除来源并关闭</button>'
+        });
+        dlg2.open();
+        var delBtn = document.getElementById('m-delete');
+        delBtn.addEventListener('click', function () {
+          delTrigger.remove();
+          dlg2.close();
+        });
+        delBtn.click();
+        await tick();
+        var main = document.getElementById('main');
+        check('deleted trigger -> focus falls back to main landmark',
+          document.activeElement === main,
+          (document.activeElement && (document.activeElement.id || document.activeElement.tagName)) || 'null');
+        check('restore reason fallback-landmark',
+          dlg2.lastRestore && dlg2.lastRestore.reason === 'fallback-landmark',
+          dlg2.lastRestore && dlg2.lastRestore.reason);
+        check('focus did not land on document.body', document.activeElement !== document.body);
+      } catch (err) {
+        failures++;
+        lines.push('EXCEPTION | ' + ((err && err.stack) || err));
+      }
+
+      var summary = failures === 0 ? 'ALL_A11Y_BROWSER_TESTS_PASSED' : ('A11Y_BROWSER_TESTS_FAILED=' + failures);
+      lines.push(summary);
+      document.getElementById('results').textContent = lines.join('\n');
+      document.title = summary;
+      // 供外部运行器从 --dump-dom 的序列化 DOM 中判定（避免匹配到内联源码里的标记串）。
+      document.documentElement.setAttribute('data-a11y-result', failures === 0 ? 'pass' : 'fail');
+      document.documentElement.setAttribute('data-a11y-failures', String(failures));
+      window.__A11Y_TEST_RESULT__ = { failures: failures, lines: lines };
+    }
+
+    if (document.readyState === 'loading') {
+      document.addEventListener('DOMContentLoaded', run);
+    } else {
+      run();
+    }
+  })();
+  </script>
+</body>
+</html>

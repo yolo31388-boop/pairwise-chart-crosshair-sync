@@ -1,0 +1,353 @@
+/*
+ * styles.css —— 无障碍自定义组件演示
+ *
+ * 关键修复对应的样式：
+ *  - .visual-grid 使用栅格显式放置，DOM 顺序与视觉顺序可以不同；
+ *    focus-order.js 会按视觉顺序重排 DOM 并接管 Tab。
+ *  - .focus-ring-layer 是挂在 body 下的 fixed 不裁剪层，焦点环
+ *    .focus-ring-box 由 JS 按焦点元素矩形定位，任何 overflow:hidden
+ *    父容器都裁不到它。
+ *  - 焦点颜色全部走变量；@media (forced-colors: active) 与
+ *    [data-contrast="high"] 下切换为系统主题色（Highlight/Canvas/
+ *    CanvasText/ButtonText），高对比度下焦点环不会与背景同色。
+ */
+
+:root {
+  --bg: #eef2f8;
+  --surface: #ffffff;
+  --surface-2: #f7f9fd;
+  --text: #16202e;
+  --muted: #556274;
+  --border: #d7deea;
+  --brand: #155eef;
+  --brand-strong: #0b3fb8;
+  --danger: #b42318;
+  --focus-ring: #155eef;
+  --focus-halo: #ffffff;
+  --ring-width: 3px;
+  --radius: 14px;
+  --shadow: 0 10px 30px rgba(22, 32, 46, 0.10);
+}
+
+* { box-sizing: border-box; }
+
+html { -webkit-text-size-adjust: 100%; }
+
+body {
+  margin: 0;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
+    "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
+  background: var(--bg);
+  color: var(--text);
+  line-height: 1.6;
+}
+
+/* 语义地标：main 可被程序化聚焦作为焦点恢复回退目标 */
+main#main[data-focus-return] { outline: none; }
+
+a { color: var(--brand-strong); }
+
+.skip-link {
+  position: absolute;
+  left: 12px;
+  top: -48px;
+  z-index: 3000;
+  padding: 10px 16px;
+  background: var(--brand);
+  color: #fff;
+  border-radius: 0 0 10px 10px;
+  text-decoration: none;
+  transition: top 0.15s ease;
+}
+.skip-link:focus { top: 0; }
+
+.site-header {
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+  padding: 14px 24px;
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  flex-wrap: wrap;
+}
+.site-header .brand-name { font-weight: 700; font-size: 1.05rem; }
+.site-header nav { display: flex; gap: 16px; margin-left: auto; }
+.site-header nav a { color: var(--text); text-decoration: none; padding: 6px 4px; }
+.site-header nav a:hover { color: var(--brand-strong); text-decoration: underline; }
+
+.page {
+  max-width: 1080px;
+  margin: 0 auto;
+  padding: 28px 24px 64px;
+}
+
+.hero h1 { margin: 0 0 8px; font-size: 1.7rem; }
+.hero p { margin: 0 0 18px; color: var(--muted); max-width: 72ch; }
+
+.toolbar {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+  margin: 18px 0 22px;
+  padding: 12px 16px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+.toolbar label { display: inline-flex; align-items: center; gap: 8px; font-size: 0.95rem; }
+
+.section-title { font-size: 1.15rem; margin: 34px 0 6px; }
+.section-hint { color: var(--muted); margin: 0 0 16px; font-size: 0.95rem; }
+
+/* --------------------------------------------------------------- 栅格组件 */
+.visual-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+}
+
+/* 桌面宽度下通过显式行列放置制造“DOM 顺序 ≠ 视觉顺序”；
+   窄屏媒体查询里取消显式放置，按（已重排的）DOM 顺序流式排列。 */
+.grid-card {
+  appearance: none;
+  text-align: left;
+  font: inherit;
+  color: inherit;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 18px;
+  cursor: pointer;
+  box-shadow: 0 2px 8px rgba(22, 32, 46, 0.05);
+  transition: transform 0.12s ease, box-shadow 0.12s ease, border-color 0.12s ease;
+  /* 注意：不要给可聚焦卡片加 overflow:hidden，焦点环改由独立图层绘制。 */
+  min-height: 108px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.grid-card:hover { border-color: var(--brand); transform: translateY(-2px); box-shadow: var(--shadow); }
+.grid-card .card-icon { font-size: 1.4rem; line-height: 1; }
+.grid-card .card-title { font-weight: 700; font-size: 1.02rem; }
+.grid-card .card-desc { color: var(--muted); font-size: 0.88rem; }
+.grid-card[aria-pressed="true"] { border-color: var(--brand); background: var(--surface-2); }
+
+@media (max-width: 760px) {
+  .visual-grid { grid-template-columns: 1fr; }
+  .visual-grid .grid-card { grid-row: auto !important; grid-column: auto !important; }
+}
+
+/* --------------------------------------------------------------- 按钮 */
+.btn {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  font: inherit;
+  font-weight: 600;
+  padding: 10px 18px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  cursor: pointer;
+}
+.btn:hover { border-color: var(--brand); }
+.btn-primary { background: var(--brand); border-color: var(--brand); color: #fff; }
+.btn-primary:hover { background: var(--brand-strong); border-color: var(--brand-strong); }
+.btn-danger { background: var(--danger); border-color: var(--danger); color: #fff; }
+.btn-ghost { background: transparent; }
+.btn:focus-visible,
+a:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible,
+.grid-card:focus-visible {
+  outline: var(--ring-width) solid var(--focus-ring);
+  outline-offset: 2px;
+  border-radius: 8px;
+}
+/* 独立焦点环图层生效时，收起原生描边，避免双环。 */
+[data-focus-ring-active]:focus-visible { outline: none; }
+
+/* --------------------------------------------------------------- 不裁剪焦点环层 */
+.focus-ring-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 2147483646;
+  pointer-events: none;
+  overflow: visible;
+}
+.focus-ring-layer .focus-ring-box {
+  position: absolute;
+  box-sizing: border-box;
+  display: none;
+  border: var(--ring-width) solid var(--focus-ring);
+  border-radius: 10px;
+  box-shadow: 0 0 0 2px var(--focus-halo);
+  /* 不被任何祖先裁剪：图层本身是 body 的直接子节点且 fixed。 */
+  will-change: left, top, width, height;
+}
+.focus-ring-layer.is-visible .focus-ring-box { display: block; }
+
+/* --------------------------------------------------------------- 弹窗 */
+.modal-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  background: rgba(15, 23, 42, 0.55);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+}
+.modal-panel {
+  position: relative;
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  width: 100%;
+  max-width: 520px;
+  max-height: 85vh;
+  overflow: auto; /* 面板内部滚动；焦点环在 body 级图层，不受此裁剪 */
+  padding: 24px 24px 20px;
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.28);
+}
+.modal-title { margin: 0 0 12px; font-size: 1.25rem; padding-right: 56px; }
+.modal-body { display: flex; flex-direction: column; gap: 14px; margin-bottom: 18px; }
+.modal-body label { display: flex; flex-direction: column; gap: 6px; font-weight: 600; font-size: 0.92rem; }
+.modal-body input,
+.modal-body select {
+  font: inherit;
+  font-weight: 400;
+  padding: 9px 12px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--surface);
+  color: var(--text);
+}
+.modal-actions { display: flex; gap: 10px; justify-content: flex-end; flex-wrap: wrap; }
+.modal-close {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+  margin: 0;
+  padding: 6px 12px;
+  font-size: 0.9rem;
+}
+
+.source-list { display: flex; flex-direction: column; gap: 10px; }
+.source-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 12px 16px;
+}
+.source-card .source-name { font-weight: 600; }
+
+.status-region {
+  margin-top: 22px;
+  padding: 12px 16px;
+  border-radius: 10px;
+  background: var(--surface-2);
+  border: 1px dashed var(--border);
+  color: var(--muted);
+  min-height: 1.6em;
+}
+
+/* --------------------------------------------------------------- 高对比度 / 系统主题 */
+/* 手动模拟开关：与 forced-colors 使用同一套系统色映射，便于无系统
+   高对比度的环境下验证变量切换逻辑。 */
+:root[data-contrast="high"] {
+  --bg: #ffffff;
+  --surface: #ffffff;
+  --surface-2: #ffffff;
+  --text: #000000;
+  --muted: #000000;
+  --border: #000000;
+  --brand: #0000ee;
+  --brand-strong: #0000aa;
+  --focus-ring: #000000;
+  --focus-halo: #ffff00;
+  --ring-width: 4px;
+}
+
+/* 真正的系统高对比度模式（Windows 高对比主题 / forced-colors）：
+   所有关键颜色改用系统色关键字，自定义颜色不得覆盖系统主题，
+   焦点环使用 Highlight，与 Canvas 背景必然不同色。 */
+@media (forced-colors: active) {
+  :root {
+    --bg: Canvas;
+    --surface: Canvas;
+    --surface-2: Canvas;
+    --text: CanvasText;
+    --muted: CanvasText;
+    --border: ButtonText;
+    --brand: Highlight;
+    --brand-strong: Highlight;
+    --danger: CanvasText;
+    --focus-ring: Highlight;
+    --focus-halo: Canvas;
+    --ring-width: 3px;
+  }
+
+  body,
+  .grid-card,
+  .modal-panel,
+  .toolbar,
+  .source-card,
+  .status-region {
+    background-color: Canvas;
+    color: CanvasText;
+    border-color: ButtonText;
+    forced-color-adjust: auto;
+  }
+
+  .btn,
+  .grid-card {
+    border: 1px solid ButtonText;
+    background-color: ButtonFace;
+    color: ButtonText;
+  }
+  .btn-primary {
+    background-color: ButtonFace;
+    color: ButtonText;
+    border: 2px solid Highlight;
+  }
+  .btn-danger { border-color: ButtonText; }
+
+  a { color: LinkText; }
+
+  /* 焦点环图层：系统高亮色 + 画布色光晕，任何背景下都可见。 */
+  .focus-ring-layer .focus-ring-box {
+    border-color: Highlight;
+    box-shadow: 0 0 0 2px Canvas;
+    forced-color-adjust: none;
+  }
+  :focus-visible {
+    outline: 3px solid Highlight;
+    outline-offset: 2px;
+  }
+  .skip-link {
+    background: Highlight;
+    color: HighlightText;
+  }
+}
+
+/* 增强对比度偏好（未开启 forced-colors 时）：加粗焦点环。 */
+@media (prefers-contrast: more) {
+  :root { --ring-width: 4px; }
+  .grid-card, .btn, .modal-panel { border-width: 2px; }
+  :focus-visible { outline-width: 4px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition: none !important; animation: none !important; }
+}
